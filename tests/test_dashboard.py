@@ -93,6 +93,8 @@ def test_language_matching(value, expected):
 
 
 def test_language_precedence(monkeypatch):
+    for variable in ("LC_ALL", "LC_MESSAGES"):  # set on some systems, and they win over LANG
+        monkeypatch.delenv(variable, raising=False)
     monkeypatch.setenv("LANG", "pt_BR.UTF-8")
     assert i18n.detect_language() == "pt-BR"
     i18n.save_language("en")
