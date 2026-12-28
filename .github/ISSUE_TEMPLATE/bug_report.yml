@@ -1,0 +1,47 @@
+name: Bug report
+description: Something does not work as expected
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you did, what you expected and what happened instead. Screenshots help.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Run `agentconvoy --project ...`
+        2. Click ...
+  - type: input
+    id: version
+    attributes:
+      label: AgentConvoy version
+      description: Output of `agentconvoy --version`
+    validations:
+      required: true
+  - type: input
+    id: system
+    attributes:
+      label: Operating system and terminal
+      placeholder: Ubuntu 24.04 in GNOME Terminal, macOS 15 in iTerm2, WSL…
+    validations:
+      required: true
+  - type: checkboxes
+    id: agents
+    attributes:
+      label: Agents involved
+      options:
+        - label: Claude Code
+        - label: Codex
+        - label: Antigravity
+        - label: Another machine over SSH
+  - type: textarea
+    id: log
+    attributes:
+      label: Relevant log
+      description: Anything in `.agentconvoy/hooks.log`, or an error message. Remove anything private.
+      render: text

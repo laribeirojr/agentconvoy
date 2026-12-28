@@ -1,0 +1,67 @@
+[project]
+name = "agentconvoy"
+dynamic = ["version"]
+description = "A terminal dashboard to lead Claude Code, Codex and Antigravity agents across one or many machines."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Luiz Ribeiro" }]
+requires-python = ">=3.11"
+dependencies = ["textual>=8.2,<9"]
+keywords = ["ai", "agents", "claude-code", "codex", "tui", "terminal", "tmux", "dashboard", "tailscale"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Environment :: Console :: Curses",
+    "Intended Audience :: Developers",
+    "Natural Language :: English",
+    "Natural Language :: Portuguese (Brazilian)",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Software Development",
+    "Topic :: Terminals",
+]
+
+[project.urls]
+Homepage = "https://github.com/laribeirojr/agentconvoy"
+Issues = "https://github.com/laribeirojr/agentconvoy/issues"
+Changelog = "https://github.com/laribeirojr/agentconvoy/blob/main/CHANGELOG.md"
+
+[project.scripts]
+agentconvoy = "agentconvoy.cli:main"
+
+[dependency-groups]
+dev = ["pytest", "pytest-asyncio", "ruff"]
+
+[build-system]
+requires = ["hatchling>=1.27"]
+build-backend = "hatchling.build"
+
+[tool.hatch.version]
+path = "src/agentconvoy/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/agentconvoy"]
+
+[tool.hatch.build.targets.sdist]
+include = ["src", "tests", "scripts", "docs", "CHANGELOG.md", "README.md", "LICENSE"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 140
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+ignore = ["E731", "B905"]  # zip(strict=) needs 3.10, and remote machines may run 3.9
+
+[tool.ruff.lint.per-file-ignores]
+# Files copied to remote machines must keep working on Python 3.9.
+"src/agentconvoy/{__init__,__main__,cli,config,events,hook_handler,hooks,i18n,machine,state}.py" = ["UP"]

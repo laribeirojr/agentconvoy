@@ -1,0 +1,13 @@
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+dist/
+build/
+*.egg-info/
+.agentconvoy/events.jsonl
+.agentconvoy/sessions/
+.agentconvoy/hooks.log
+.agentconvoy/worktrees/
+.DS_Store
