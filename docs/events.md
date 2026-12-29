@@ -1,6 +1,6 @@
 # Event format
 
-Everything the dashboard shows comes from `.agentconvoy/events.jsonl` in the project folder: one JSON object per line, only ever appended to. The Claude Code and Codex hooks write there, and so can any other program:
+Everything the dashboard shows comes from `.agentconvoy/events.jsonl` in the project folder: one JSON object per line, only ever appended to. The Claude Code, Codex and Antigravity hooks write there, and so can any other program:
 
 ```bash
 agentconvoy --event '{"type": "agent", "agent": "codex", "status": "active", "action": "implementing auth.py"}'
@@ -19,5 +19,5 @@ agentconvoy --event '{"type": "agent", "agent": "codex", "status": "active", "ac
 | `activity` | `agent`, `text` |
 
 - `worktree` is a folder path, absolute or relative to the project.
-- `reason` tells apart two equal statuses: `opening` (active, a task was just sent and the agent has not reacted yet) and `finished` (idle, the agent completed its turn). Notifications rely on it.
+- `reason` tells apart two equal statuses: `opening` (active, a task was just sent and the agent has not reacted yet), `finished` (idle, the agent completed its turn) and `screen` (waiting, seen in the agent's terminal rather than reported by a hook). Notifications rely on it.
 - Lines that are not valid JSON, or events with missing fields, are skipped and counted at the bottom of the Activity box.

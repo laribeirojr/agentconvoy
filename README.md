@@ -17,11 +17,12 @@
 
 AgentConvoy is a terminal dashboard for people who run several AI coding agents at once. It shows what each agent is doing, which one is waiting for you, how the tests are going and how much it all costs, and it lets you hand out tasks and jump into any agent's terminal with a click.
 
-> **Status: alpha.** It works day to day with Claude Code and Codex. Antigravity can receive tasks but does not report its status yet. Feedback and bug reports are very welcome.
+> **Status: alpha.** It works day to day with Claude Code and Codex. Antigravity support is new in 0.2.0 and has only been tested against a simulated `agy` so far. Feedback and bug reports are very welcome.
 
 ## Features
 
 - **One screen for every agent.** Status, current action, context use, tokens and cost for Claude Code, Codex and Antigravity, fed automatically by the agents' own hooks.
+- **Knows when Antigravity is waiting for you.** Antigravity CLI has no hook for its permission dialogs and questions, so AgentConvoy reads its terminal to spot them. See [Antigravity CLI](docs/antigravity.md).
 - **Send tasks.** Write a task, pick the agent and the machine, and AgentConvoy creates a git worktree on a new branch, opens the agent there and sends the task.
 - **Many machines.** Follow and control agents on other computers over SSH, ideally through [Tailscale](https://tailscale.com). Every line says which machine it came from.
 - **Real terminals.** Each agent runs in its own tmux session. Open it, type to it, and press `F12` to come back; the agent keeps running.
@@ -62,22 +63,23 @@ agentconvoy --install-hooks
 agentconvoy
 ```
 
-## Connecting Claude Code and Codex
+## Connecting the agents
 
-`--install-hooks` adds AgentConvoy's hooks to `.claude/settings.local.json` and `.codex/hooks.json`, keeping any hooks and settings you already have. `--remove-hooks` undoes it.
+`--install-hooks` adds AgentConvoy's hooks to `.claude/settings.local.json`, `.codex/hooks.json` and `.agents/hooks.json` (Antigravity), keeping any hooks and settings you already have. `--remove-hooks` undoes it.
 
 - **Codex** shows "Hooks need review" the next time it opens. The hooks only run after you approve them.
 - **Claude Code** sessions that are already open may need a restart.
+- **Antigravity** only runs workspace hooks in folders you trust. Answer its trust question in the agent's terminal (the dashboard shows it as waiting).
 - **Worktrees** work and show up in the main project's dashboard. If you create a worktree later, run `--install-hooks` again because of Codex.
 - **If you move or reinstall AgentConvoy**, run `--install-hooks` again: the hooks store its path.
 
-| In the dashboard | Claude Code | Codex |
-|---|---|---|
-| Status, current action, activity | yes | yes |
-| Permission requests | yes | yes |
-| Tokens and context | yes | yes |
-| Tests | yes | yes |
-| Cost | yes, as estimated by Claude Code | not reported (shown as "—") |
+| In the dashboard | Claude Code | Codex | Antigravity |
+|---|---|---|---|
+| Status, current action, activity | yes | yes | yes |
+| Permission requests and questions | yes | yes | yes, read from its terminal |
+| Tokens and context | yes | yes | not reported |
+| Tests | yes | yes | yes |
+| Cost | yes, as estimated by Claude Code | not reported (shown as "—") | not reported (shown as "—") |
 
 - Tokens exclude cache reads and Claude Code subagents.
 - Cost comes from Claude Code's status line. If you already use your own status line, it is kept and cost is not shown.
@@ -109,7 +111,7 @@ AgentConvoy tells you when an agent **waits for you, finishes or stops with an e
 - **On the computer:** on by default. Linux uses `notify-send`; macOS uses the system notifications. WSL usually has no notifications, so use your phone.
 - **On the phone:** off by default. It uses [ntfy](https://ntfy.sh), which is free and needs no account. AgentConvoy picks a random topic and you subscribe to it in the app. A notice carries only the agent, machine and project names and what happened. Anyone who knows the topic can read it, so keep it to yourself.
 - **The dashboard must be open**, even in the background. Notices also arrive while you are inside an agent's terminal.
-- They rely on the Claude Code and Codex hooks. For Antigravity, you are only notified if it exits with an error.
+- They rely on the agents' hooks, plus the terminal reading for Antigravity. Without hooks, Antigravity's notices come from its terminal alone.
 
 Settings live in `~/.config/agentconvoy/notifications.json`, outside the project. To use your own ntfy server, change the address in the dialog; if it needs authentication, fill in `token` in that file.
 
@@ -171,7 +173,7 @@ Terminals live in a separate tmux server that does not touch your `~/.tmux.conf`
 
 ## How it works
 
-Each agent CLI calls AgentConvoy's hook handler on every step it takes. The handler turns each call into a line in `.agentconvoy/events.jsonl`, and the dashboard reads new lines twice a second. Remote machines are polled over a single shared SSH connection that brings back sessions, worktrees and new events in one round trip. Agents run in tmux, so they survive the dashboard closing and network drops.
+Each agent CLI calls AgentConvoy's hook handler on every step it takes. The handler turns each call into a line in `.agentconvoy/events.jsonl`, and the dashboard reads new lines twice a second. Remote machines are polled over a single shared SSH connection that brings back sessions, worktrees and new events in one round trip. Agents run in tmux, so they survive the dashboard closing and network drops. For CLIs that have no hook for the moments they wait for you (Antigravity today), the dashboard also reads the bottom of the agent's tmux screen every couple of seconds.
 
 ## Contributing
 

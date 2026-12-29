@@ -36,6 +36,10 @@ folder=$(pwd -P)/{WORKTREES}/$name/$(git rev-parse --show-prefix)
 mkdir -p "$folder"
 # In a worktree, Codex only uses the main project's hooks if a .codex folder exists.
 [ ! -f .codex/hooks.json ] || mkdir -p "$folder/.codex"
+# Antigravity reads its hooks from the folder it opens in, which is new.
+[ ! -f .agents/hooks.json ] || [ -e "$folder/.agents/hooks.json" ] || {{
+  mkdir -p "$folder/.agents" && cp .agents/hooks.json "$folder/.agents/hooks.json"
+}}
 printf '%s\\n%s\\n' "$name" "${{folder%/}}"
 """
 UNDO = f'git worktree remove --force "{WORKTREES}/$1" && git branch -q -D "{BRANCH_PREFIX}$1"'

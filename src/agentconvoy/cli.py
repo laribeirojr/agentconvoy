@@ -26,7 +26,10 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--demo", action="store_true", help=t("show a simulated task"))
     p.add_argument("--lang", choices=LANGUAGES, help=t("interface language (default: the system's)"))
     p.add_argument("--event", metavar="JSON", help=t("log an event and exit, without opening the dashboard"))
-    p.add_argument("--install-hooks", action="store_true", help=t("connect Claude Code and Codex to the dashboard in this project"))
+    p.add_argument(
+        "--install-hooks", action="store_true",
+        help=t("connect Claude Code, Codex and Antigravity to the dashboard in this project"),
+    )
     p.add_argument("--remove-hooks", action="store_true", help=t("undo --install-hooks"))
     p.add_argument("--add-machine", metavar="USER@HOST:FOLDER", help=t("also show the agents of another machine"))
     p.add_argument("--name", default="", help=t("the machine's name in the dashboard, with --add-machine"))
