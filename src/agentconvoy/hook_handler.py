@@ -1,4 +1,4 @@
-"""Called by Claude Code and Codex hooks: translates each notice into dashboard events.
+"""Called by Claude Code, Codex and Antigravity CLI hooks: translates each notice into dashboard events.
 
 The main rule is to never get in the agent's way. Any failure here is swallowed (and noted
 in ``.agentconvoy/hooks.log``) and the exit code is always 0. It only uses the standard library
@@ -8,17 +8,19 @@ so that it starts fast.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import re
 import subprocess
 import sys
+import time
 import traceback
 from pathlib import Path
 
 from .config import PROJECT_DIR
 from .events import append_event, events_file
-from .i18n import LANGUAGES, saved_language, set_language, t
+from .i18n import LANGUAGES, mark, saved_language, set_language, t
 from .state import ACTIVE, ERROR, FINISHED, IDLE, WAITING
 
 EDIT_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit", "apply_patch"}
@@ -27,6 +29,20 @@ TEST_COMMAND = re.compile(
     r"\b(pytest|unittest|jest|vitest|mocha|rspec|phpunit|(cargo|go|dotnet|mix|bun|deno|make) test"
     r"|(npm|pnpm|yarn)( run)? test)\b"
 )
+# Antigravity CLI tools. The old names are still used by some versions.
+AGY_EDIT_TOOLS = {"write_file", "edit_file", "write_to_file", "replace_file_content", "multi_replace_file_content"}
+AGY_READ_TOOLS = {"read_file", "view_file", "view_file_outline", "view_code_item"}
+AGY_SEARCH_TOOLS = {"grep_search", "find_by_name", "list_dir", "codebase_search"}
+AGY_WEB_TOOLS = {"search_web", "read_url_content"}
+# Why an agy turn ended, other than finishing normally or being cancelled.
+AGY_FAILURES = {
+    "ERROR": mark("the response failed"),
+    "MAX_TOKEN_BUDGET_EXCEEDED": mark("ran out of token budget"),
+    "MAX_INVOCATIONS": mark("reached the limit of model calls"),
+    "MAX_FORCED_INVOCATIONS": mark("reached the limit of model calls"),
+}
+# Seconds during which a second identical agy notice is taken as a duplicate.
+DUPLICATE_WINDOW = 10
 # How much of the end of a Codex session file is searched for the latest token count.
 CODEX_TAIL = 512 * 1024
 
@@ -233,6 +249,126 @@ def translate(agent: str, data: dict, project: Path) -> list[dict]:
     return []
 
 
+def describe_agy(tool: str, args: dict) -> str:
+    """What an Antigravity CLI agent is doing, in a few words."""
+    path = Path(str(args.get("Path") or args.get("TargetFile") or args.get("AbsolutePath") or "")).name
+    if tool in AGY_EDIT_TOOLS:
+        return t("editing {files}", files=path or t("files"))
+    if tool == "run_command":
+        return t("running: {command}", command=shorten(args.get("CommandLine"), 60))
+    if tool in AGY_READ_TOOLS:
+        return t("reading {file}", file=path)
+    if tool in AGY_SEARCH_TOOLS:
+        return t("searching the code")
+    if tool in AGY_WEB_TOOLS:
+        return t("searching the web")
+    if tool.startswith("browser_") or tool in ("open_browser_url", "read_browser_page"):
+        return t("using the browser")
+    if tool == "invoke_subagent":
+        return t("using subagents")
+    if tool == "call_mcp_tool":
+        return t("using {tool}", tool=args.get("ToolName") or args.get("toolName") or tool)
+    # Newer tools often carry a summary written by the agent itself.
+    return shorten(args.get("toolSummary"), 60) or t("using {tool}", tool=tool)
+
+
+def _conversation(data: dict) -> str:
+    return re.sub(r"[^\w-]", "", str(data.get("conversationId") or ""))
+
+
+def _first_time(project: Path, data: dict, event: str) -> bool:
+    """False if this same notice was just handled.
+
+    agy may find our hooks.json twice (in a worktree and in the project around it) and then
+    runs both copies at once with the same input: only the first one does anything.
+    """
+    conversation = _conversation(data)
+    if not conversation:
+        return True
+    folder = events_file(project).parent / "sessions" / f"agy-{conversation}"
+    folder.mkdir(parents=True, exist_ok=True)
+    digest = hashlib.sha1(f"{event}\n{json.dumps(data, sort_keys=True)}".encode()).hexdigest()[:16]
+    marker = folder / digest
+    try:
+        os.close(os.open(marker, os.O_CREAT | os.O_EXCL | os.O_WRONLY))
+    except FileExistsError:
+        # An identical notice long ago is a new one (a later turn can look exactly the same).
+        if time.time() - marker.stat().st_mtime < DUPLICATE_WINDOW:
+            return False
+        os.utime(marker)
+    if event == "Stop":
+        for old in folder.iterdir():
+            if time.time() - old.stat().st_mtime > DUPLICATE_WINDOW:
+                old.unlink(missing_ok=True)
+    return True
+
+
+def translate_agy(agent: str, data: dict, project: Path, event: str = "") -> list[dict]:
+    """The dashboard events that correspond to one Antigravity CLI hook notice."""
+    name = event or data.get("hookEventName", "")
+    call = data.get("toolCall") if isinstance(data.get("toolCall"), dict) else {}
+    tool, args = str(call.get("name") or ""), call.get("args") if isinstance(call.get("args"), dict) else {}
+    root = data.get("rootConversationId")
+    from_subagent = bool(root) and root != data.get("conversationId")
+    folders = data.get("workspacePaths") or [""]
+    cwd = str(data.get("cwd") or folders[0] or project)
+
+    def status(value: str, action: str = "", **extra: str) -> dict:
+        return {"type": "agent", "agent": agent, "status": value, "action": action, **extra}
+
+    def say(text: str) -> dict:
+        return {"type": "activity", "agent": agent, "text": text}
+
+    if from_subagent and name != "PostToolUse":
+        return []
+    if name == "SessionStart":
+        return [status(IDLE, worktree=find_worktree(project, cwd)), say(t("opened a session"))]
+    if name == "PreInvocation":
+        events = [status(ACTIVE, t("thinking"), worktree=find_worktree(project, cwd))]
+        # Called before every model call; the user's message is new only on the first one.
+        memory = events_file(project).parent / "sessions" / f"agy-{_conversation(data)}.json"
+        prompt = str(data.get("lastUserInput") or "")
+        if prompt and _read_json(memory).get("prompt") != prompt:
+            _write_json(memory, {"prompt": prompt})
+            events.append(say(t("received: {prompt}", prompt=shorten(prompt))))
+        return events
+    if name == "PreToolUse":
+        if tool == "ask_question":
+            return [status(WAITING, t("your answer")), say(t("is waiting for your answer"))]
+        return [status(ACTIVE, describe_agy(tool, args))]
+    if name == "PostToolUse":
+        events = [] if from_subagent else [status(ACTIVE, t("thinking"))]
+        if tool in AGY_EDIT_TOOLS and not data.get("error"):
+            if file := Path(str(args.get("Path") or args.get("TargetFile") or "")).name:
+                events.append(say(t("edited {file}", file=file)))
+        if tool == "run_command" and TEST_COMMAND.search(str(args.get("CommandLine", ""))):
+            if counts := count_tests(f"{data.get('result') or ''}\n{data.get('error') or ''}"):
+                passed, total = counts
+                events += [
+                    {"type": "tests", "passed": passed, "total": total},
+                    say(t("{passed} of {total} tests passing", passed=passed, total=total)),
+                ]
+        return events
+    if name == "Stop":
+        reason = str(data.get("terminationReason") or "")
+        if reason == "USER_CANCELED":
+            return [status(IDLE), say(t("was interrupted"))]
+        if reason in AGY_FAILURES or data.get("error"):
+            why = t(AGY_FAILURES.get(reason, "the response failed"))
+            return [status(ERROR, why), say(t("stopped because of an error"))]
+        text = t("finished") if data.get("fullyIdle", True) else t("finished; commands still running in the background")
+        return [status(IDLE, text, reason=FINISHED), say(text)]
+    return []
+
+
+def handle_agy(agent: str, project: Path, data: dict, event: str) -> None:
+    if not _first_time(project, data, event or str(data.get("hookEventName", ""))):
+        return
+    path = events_file(project)
+    for item in translate_agy(agent, data, project, event):
+        append_event(path, item)
+
+
 def handle_hook(cli: str, agent: str, project: Path, data: dict) -> None:
     path = events_file(project)
     for event in translate(agent, data, project):
@@ -259,12 +395,17 @@ def handle_status_line(agent: str, project: Path, data: dict) -> str:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("cli", choices=["claude", "claude-status-line", "codex"])
+    parser.add_argument("cli", choices=["claude", "claude-status-line", "codex", "agy"])
     parser.add_argument("agent")
     parser.add_argument("project", type=Path)
+    parser.add_argument("--event", default="", help="the agy event that called the hook")
     parser.add_argument("--lang", choices=LANGUAGES, default="en")
     args = parser.parse_args()
-    output = "{}" if args.cli == "codex" else ""  # Codex requires JSON for some events
+    output = "{}" if args.cli in ("codex", "agy") else ""  # Codex and agy require JSON
+    if args.event == "PreToolUse":
+        # "allow" changes nothing: agy still applies its own permission rules. An empty
+        # answer should mean the same, but has been seen to deny the tool.
+        output = '{"decision": "allow"}'
     try:
         # The language chosen in the dashboard wins; --lang is what was in use at install
         # time and is the only source on remote machines.
@@ -272,6 +413,8 @@ def main() -> None:
         data = json.load(sys.stdin)
         if args.cli == "claude-status-line":
             output = handle_status_line(args.agent, args.project, data)
+        elif args.cli == "agy":
+            handle_agy(args.agent, args.project, data, args.event)
         else:
             handle_hook(args.cli, args.agent, args.project, data)
     except Exception:

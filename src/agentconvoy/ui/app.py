@@ -28,6 +28,7 @@ from ..events import now
 from ..i18n import LANGUAGES, current_language, save_language, set_language, t
 from ..machine import Machine, Unreachable, run_in_foreground
 from ..remote import load_machines
+from ..screen import ScreenReader
 from ..state import ACTIVE, DONE, ERROR, IDLE, PAUSED, PENDING, WAITING, State
 from .screens import ConfirmScreen, DiffScreen, NewTaskScreen, NotificationsScreen, RenameScreen, StepScreen, TaskRequest
 from .widgets import (
@@ -100,6 +101,8 @@ class Dashboard(App[None]):
         self.watcher = notify.Watcher(
             self.agents, self.machines, lambda: self.project_name, notify.load_settings(), silent=bool(self.demo)
         )
+        # Antigravity has no hook for its dialogs; its terminal shows them.
+        self.screens = ScreenReader(self.agents)
         self.selected = 0
         self.closing = threading.Event()
         self.busy = asyncio.Lock()
@@ -169,6 +172,8 @@ class Dashboard(App[None]):
         while not self.closing.is_set():
             try:
                 machine.poll()
+                if not self.demo:
+                    self.screens.check(machine)
                 self.watcher.check(machine)
                 delay = 2.0
             except Unreachable:

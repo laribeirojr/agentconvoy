@@ -26,6 +26,7 @@ class AgentState:
     since: datetime | None = None
     worktree: str = ""
     context: float | None = None  # percentage of the context window in use
+    before_waiting: tuple[str, str] = ("", "")  # status and action before it last began to wait
     tokens: list[tuple[datetime, int]] = field(default_factory=list)
     costs: list[tuple[datetime, float]] = field(default_factory=list)
     sessions: dict[str, dict[str, float]] = field(default_factory=dict)  # totals already counted
@@ -135,6 +136,8 @@ class State:
         action = ev.get("action", "")
         if (agent.status, agent.action) != (ev["status"], action):
             agent.since = ts
+        if ev["status"] == WAITING and agent.status != WAITING:
+            agent.before_waiting = (agent.status, agent.action)
         agent.status, agent.action, agent.reason = ev["status"], action, ev.get("reason", "")
         agent.worktree = ev.get("worktree", agent.worktree)
 

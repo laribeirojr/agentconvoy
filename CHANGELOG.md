@@ -6,6 +6,14 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-29
+
+### Added
+
+- Antigravity CLI (`agy`) support: `--install-hooks` now also writes `.agents/hooks.json`, so Antigravity reports its status, current action, activity, edited files, test results and how each turn ended (finished, cancelled or failed).
+- Screen reading for Antigravity: its permission dialogs, questions and folder trust prompt have no hook, so the dashboard reads the bottom of its tmux terminal and shows it as waiting, with a notification. Without hooks installed, the screen alone tells when it works, waits and finishes.
+- Tasks sent to Antigravity carry the hooks into the new worktree.
+
 ## [0.1.0] - 2026-12-28
 
 First public version.
@@ -22,5 +30,6 @@ First public version.
 - English and Brazilian Portuguese interface.
 - Demo mode (`--demo`).
 
-[Unreleased]: https://github.com/laribeirojr/agentconvoy/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/laribeirojr/agentconvoy/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/laribeirojr/agentconvoy/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/laribeirojr/agentconvoy/releases/tag/v0.1.0
